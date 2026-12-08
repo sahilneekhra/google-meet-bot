@@ -6,7 +6,9 @@ import unittest
 import wave
 
 from audio_recorder import split_wav_if_needed
+from config.settings import config
 import main as cli_main
+from meeting_bot import MeetingBot
 from transcriber import (
     TranscriptionError,
     format_timestamp,
@@ -144,13 +146,56 @@ class PipelineTests(unittest.TestCase):
         args_login = parser.parse_args(["setup-login"])
         self.assertEqual(args_login.command, "setup-login")
 
-        args_join = parser.parse_args(["join", "https://meet.google.com/abc-defg-hij", "--no-audio"])
+        args_join = parser.parse_args(
+            ["join", "https://meet.google.com/abc-defg-hij", "--no-audio", "--alone-timeout", "45"]
+        )
         self.assertEqual(args_join.command, "join")
         self.assertTrue(args_join.no_audio)
+        self.assertEqual(args_join.alone_timeout, 45.0)
 
         args_tr = parser.parse_args(["transcribe", "sample.wav", "--no-summary"])
         self.assertEqual(args_tr.command, "transcribe")
         self.assertTrue(args_tr.no_summary)
+
+    def test_is_alone_in_meeting_via_participant_count_and_page_text(self):
+        bot = MeetingBot()
+
+        bot.get_participant_count = lambda: 1
+        self.assertTrue(bot.is_alone_in_meeting())
+
+        bot.get_participant_count = lambda: 2
+        self.assertFalse(bot.is_alone_in_meeting())
+
+        bot.get_participant_count = lambda: None
+        bot.driver = SimpleNamespace(page_source="<html>You're the only one here</html>")
+        self.assertTrue(bot.is_alone_in_meeting())
+
+        bot.driver = SimpleNamespace(page_source="<html>Active meeting</html>")
+        self.assertFalse(bot.is_alone_in_meeting())
+
+    def test_wait_until_meeting_ends_auto_leaves_after_alone_timeout(self):
+        class _FakeBot:
+            def __init__(self, alone_sequence):
+                self._seq = list(alone_sequence)
+                self.polls = 0
+
+            def is_in_meeting(self):
+                return self.polls < 10
+
+            def is_alone_in_meeting(self):
+                idx = min(self.polls, len(self._seq) - 1)
+                self.polls += 1
+                return self._seq[idx]
+
+        # Starts with someone else (False), then alone -> leaves after 0.05s
+        fake_bot = _FakeBot([False, True, True, True, True])
+        cli_main._wait_until_meeting_ends(fake_bot, poll_interval=0.02, alone_timeout=0.05)
+        self.assertGreaterEqual(fake_bot.polls, 3)
+        self.assertLess(fake_bot.polls, 10)
+
+    def test_alone_timeout_default_is_positive_float(self):
+        self.assertIsInstance(config.bot.alone_timeout_seconds, float)
+        self.assertGreater(config.bot.alone_timeout_seconds, 0.0)
 
 
 if __name__ == "__main__":

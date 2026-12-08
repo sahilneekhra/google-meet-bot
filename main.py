@@ -98,6 +98,36 @@ def cmd_setup_login(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wait_until_meeting_ends(
+    bot: MeetingBot,
+    poll_interval: float,
+    alone_timeout: float,
+) -> None:
+    """Poll until the meeting ends or the bot stays alone for `alone_timeout` seconds."""
+    alone_since: Optional[float] = None
+    while bot.is_in_meeting():
+        if alone_timeout > 0:
+            if bot.is_alone_in_meeting():
+                now = time.monotonic()
+                if alone_since is None:
+                    alone_since = now
+                    log.info(
+                        f"Bot is alone in the meeting — auto-leaving in {alone_timeout:.0f}s "
+                        "if nobody joins…"
+                    )
+                elif now - alone_since >= alone_timeout:
+                    log.info(
+                        f"Bot has been alone for {alone_timeout:.0f}s — leaving meeting automatically."
+                    )
+                    return
+            else:
+                if alone_since is not None:
+                    log.info("Another participant is present — cancelling auto-leave timer.")
+                alone_since = None
+        time.sleep(poll_interval)
+    log.info("Meeting ended or bot was removed.")
+
+
 def cmd_join(args: argparse.Namespace) -> int:
     if args.name:
         config.bot.name = args.name
@@ -105,6 +135,12 @@ def cmd_join(args: argparse.Namespace) -> int:
         config.bot.headless = True
     if args.browser:
         os.environ["BROWSER"] = args.browser
+
+    alone_timeout = (
+        args.alone_timeout
+        if args.alone_timeout is not None
+        else config.bot.alone_timeout_seconds
+    )
 
     if not args.no_audio and not config.groq.api_key:
         log.warning(
@@ -132,9 +168,7 @@ def cmd_join(args: argparse.Namespace) -> int:
                 recorder = None
 
         print("\nBot is in the meeting. Press Ctrl+C to leave and generate transcript.\n")
-        while bot.is_in_meeting():
-            time.sleep(args.poll_interval)
-        log.info("Meeting ended or bot was removed.")
+        _wait_until_meeting_ends(bot, args.poll_interval, alone_timeout)
 
     except KeyboardInterrupt:
         log.info("Interrupted by user — leaving meeting and finalizing recording…")
@@ -211,6 +245,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=3.0,
         help="Seconds between in-meeting checks (default: 3.0)",
+    )
+    join_p.add_argument(
+        "--alone-timeout",
+        type=float,
+        default=None,
+        help=(
+            "Seconds to wait before auto-leaving when alone in the meeting "
+            "(0 disables; default from ALONE_TIMEOUT_SECONDS, 20.0s)"
+        ),
     )
     join_p.set_defaults(func=cmd_join)
 

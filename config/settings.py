@@ -52,6 +52,7 @@ class BotConfig:
     headless: bool = os.getenv("HEADLESS", "false").lower() in ("1", "true", "yes")
     chrome_profile_dir: str = os.getenv("CHROME_PROFILE_DIR", ".browser_profile")
     browser: str = os.getenv("BROWSER", "auto")
+    alone_timeout_seconds: float = float(os.getenv("ALONE_TIMEOUT_SECONDS", "20.0"))
 
 
 @dataclass

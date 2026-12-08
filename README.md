@@ -55,6 +55,7 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
    - `BOT_NAME` (default: `Meeting Bot`) — display name if joining as a guest
    - `HEADLESS` (default: `false`) — `true` to hide the browser window
    - `BROWSER` (default: `auto`) — `auto` (prefers Edge, then Chrome), `edge`, or `chrome`
+   - `ALONE_TIMEOUT_SECONDS` (default: `20.0`) — seconds to wait before leaving automatically once the bot is alone in the meeting (`0` disables auto-leave)
    - `GROQ_WHISPER_MODEL` (default: `whisper-large-v3-turbo`)
    - `GROQ_SUMMARY_MODEL` (default: `qwen/qwen3.8-27b`)
    - `GROQ_LANGUAGE` (default: empty = auto-detect)
@@ -68,8 +69,13 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 .venv\Scripts\python.exe main.py join https://meet.google.com/xxx-yyyy-zzz
 ```
 
+Optional CLI flag to override the alone-in-meeting auto-leave timer per run:
+```powershell
+.venv\Scripts\python.exe main.py join https://meet.google.com/xxx-yyyy-zzz --alone-timeout 15
+```
+
 - Recording starts automatically once the bot is in the call.
-- When the meeting ends (or you press `Ctrl+C`), the bot leaves, stops recording, transcribes the audio with Groq Whisper, and generates a summary in `output/<timestamp>_<meeting-code>/`:
+- When the meeting ends, everyone else leaves for `ALONE_TIMEOUT_SECONDS`, or you press `Ctrl+C`, the bot leaves, stops recording, transcribes the audio with Groq Whisper, and generates a summary in `output/<timestamp>_<meeting-code>/`:
   - `audio.wav`
   - `transcript.txt`
   - `transcript.json`

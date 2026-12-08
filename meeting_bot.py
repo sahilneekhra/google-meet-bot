@@ -318,18 +318,33 @@ class MeetingBot:
         log.info("Bot leaving the meeting…")
         with self._driver_lock:
             if self.driver:
-                try:
-                    btn = self.driver.find_element(By.CSS_SELECTOR, '[aria-label*="Leave call"]')
-                    btn.click()
-                    time.sleep(2)
-                except Exception:
-                    pass
-                finally:
+                service = getattr(self.driver, "service", None)
+                service_alive = True
+                if service is not None and hasattr(service, "is_connectable"):
                     try:
-                        self.driver.quit()
+                        service_alive = bool(service.is_connectable())
+                    except Exception:
+                        service_alive = False
+
+                if service_alive:
+                    try:
+                        btn = self.driver.find_element(By.CSS_SELECTOR, '[aria-label*="Leave call"]')
+                        btn.click()
+                        time.sleep(2)
                     except Exception:
                         pass
-                    self.driver = None
+                    finally:
+                        try:
+                            self.driver.quit()
+                        except Exception:
+                            pass
+                else:
+                    log.debug("WebDriver service already stopped; skipping remote quit.")
+                    try:
+                        service.stop()
+                    except Exception:
+                        pass
+                self.driver = None
         self._in_meeting = False
         log.info("Browser closed.")
 
@@ -338,17 +353,59 @@ class MeetingBot:
         return list(self._participant_names)
 
     def get_participant_count(self) -> Optional[int]:
-        try:
-            el = self.driver.find_element(
-                By.XPATH, '//*[contains(@aria-label,"participant")]'
-            )
-            text = el.get_attribute("aria-label") or el.text
-            numbers = re.findall(r"\d+", text)
-            if numbers:
-                return int(numbers[0])
-        except Exception:
-            pass
+        """Return the current participant count shown in Meet's UI, or None if unavailable."""
+        with self._driver_lock:
+            if not self.driver:
+                return None
+            xpaths = [
+                '//*[contains(@aria-label,"participant") or contains(@aria-label,"Participant")]',
+                '//button[contains(@aria-label,"People") or contains(@aria-label,"Show everyone")]',
+                '//button[contains(@aria-label,"people") or contains(@aria-label,"everyone")]',
+            ]
+            for xpath in xpaths:
+                try:
+                    elements = self.driver.find_elements(By.XPATH, xpath)
+                except Exception:
+                    continue
+                for el in elements:
+                    try:
+                        for raw in (el.get_attribute("aria-label") or "", el.text or ""):
+                            numbers = re.findall(r"\b\d+\b", raw)
+                            if numbers:
+                                return int(numbers[0])
+                        # Check immediate parent badge text (e.g. People icon + count badge)
+                        parent = el.find_element(By.XPATH, "..")
+                        numbers = re.findall(r"\b\d+\b", parent.text or "")
+                        if numbers:
+                            return int(numbers[0])
+                    except Exception:
+                        continue
         return None
+
+    def is_alone_in_meeting(self) -> bool:
+        """Return True if the bot appears to be the only participant left in the call."""
+        count = self.get_participant_count()
+        if count is not None:
+            if count >= 2:
+                return False
+            if count <= 1:
+                return True
+
+        with self._driver_lock:
+            if not self.driver:
+                return False
+            try:
+                page_text = self.driver.page_source.lower()
+            except Exception:
+                return False
+
+        alone_signals = (
+            "you're the only one here",
+            "you\u2019re the only one here",
+            "no one else is here",
+            "waiting for others to join",
+        )
+        return any(sig in page_text for sig in alone_signals)
 
     def take_screenshot(self, path: str = "meeting_screenshot.png"):
         if self.driver:
