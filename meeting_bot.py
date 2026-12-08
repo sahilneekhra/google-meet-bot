@@ -369,43 +369,85 @@ class MeetingBot:
                     continue
                 for el in elements:
                     try:
-                        for raw in (el.get_attribute("aria-label") or "", el.text or ""):
-                            numbers = re.findall(r"\b\d+\b", raw)
-                            if numbers:
-                                return int(numbers[0])
-                        # Check immediate parent badge text (e.g. People icon + count badge)
-                        parent = el.find_element(By.XPATH, "..")
-                        numbers = re.findall(r"\b\d+\b", parent.text or "")
-                        if numbers:
-                            return int(numbers[0])
+                        aria = el.get_attribute("aria-label") or ""
+                        aria_nums = re.findall(r"\b\d+\b", aria)
+                        if aria_nums:
+                            return int(aria_nums[0])
+
+                        for line in (el.text or "").splitlines():
+                            token = line.strip()
+                            if token.isdigit():
+                                return int(token)
+
+                        # Check sibling badge elements whose entire text is a plain integer
+                        # (avoids matching timestamps like "20:14" in the toolbar).
+                        siblings = el.find_elements(By.XPATH, "..//*[self::div or self::span]")
+                        for sib in siblings:
+                            token = (sib.text or "").strip()
+                            if token.isdigit():
+                                return int(token)
                     except Exception:
                         continue
+
+            # Fallback: if the People list is open, count listitems with participant IDs
+            try:
+                list_items = self.driver.find_elements(
+                    By.XPATH,
+                    '//div[@role="listitem"][@data-participant-id or .//*[@data-participant-id]]',
+                )
+                if list_items:
+                    return len(list_items)
+            except Exception:
+                pass
+
+            # Fallback: unique participant IDs in the DOM (only reliable when >= 2)
+            try:
+                tiles = self.driver.find_elements(By.CSS_SELECTOR, "[data-participant-id]")
+                ids = {
+                    (t.get_attribute("data-participant-id") or "").strip()
+                    for t in tiles
+                }
+                ids.discard("")
+                if len(ids) >= 2:
+                    return len(ids)
+            except Exception:
+                pass
         return None
 
     def is_alone_in_meeting(self) -> bool:
         """Return True if the bot appears to be the only participant left in the call."""
-        count = self.get_participant_count()
-        if count is not None:
-            if count >= 2:
-                return False
-            if count <= 1:
-                return True
-
+        visible_text = ""
         with self._driver_lock:
             if not self.driver:
                 return False
             try:
-                page_text = self.driver.page_source.lower()
+                if hasattr(self.driver, "find_element"):
+                    body = self.driver.find_element(By.TAG_NAME, "body")
+                    visible_text = (body.text or "").lower()
             except Exception:
-                return False
+                visible_text = ""
+            if not visible_text:
+                try:
+                    visible_text = (self.driver.page_source or "").lower()
+                except Exception:
+                    visible_text = ""
 
         alone_signals = (
             "you're the only one here",
             "you\u2019re the only one here",
             "no one else is here",
             "waiting for others to join",
+            "you're the only one in this call",
+            "you\u2019re the only one in this call",
         )
-        return any(sig in page_text for sig in alone_signals)
+        if any(sig in visible_text for sig in alone_signals):
+            return True
+
+        count = self.get_participant_count()
+        if count is not None:
+            return count <= 1
+
+        return False
 
     def take_screenshot(self, path: str = "meeting_screenshot.png"):
         if self.driver:

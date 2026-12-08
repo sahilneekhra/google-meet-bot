@@ -105,7 +105,15 @@ def _wait_until_meeting_ends(
 ) -> None:
     """Poll until the meeting ends or the bot stays alone for `alone_timeout` seconds."""
     alone_since: Optional[float] = None
+    last_count: Optional[int] = None
     while bot.is_in_meeting():
+        get_count = getattr(bot, "get_participant_count", None)
+        if callable(get_count):
+            count = get_count()
+            if count != last_count:
+                log.info(f"Detected participant count: {count}")
+                last_count = count
+
         if alone_timeout > 0:
             if bot.is_alone_in_meeting():
                 now = time.monotonic()

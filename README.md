@@ -46,7 +46,7 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 
    To avoid Google Meet rejecting anonymous guest joins, sign in once inside the bot's persistent browser profile:
    ```powershell
-   .venv\Scripts\python.exe main.py setup-login
+   uv run main.py setup-login
    ```
    Sign in inside the opened browser window, then press `Enter` in the terminal.
 
@@ -66,12 +66,12 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 ### Join a Google Meet call, record, and generate transcript + summary
 
 ```powershell
-.venv\Scripts\python.exe main.py join https://meet.google.com/xxx-yyyy-zzz
+uv run main.py join https://meet.google.com/kmo-ttwz-zab
 ```
 
 Optional CLI flag to override the alone-in-meeting auto-leave timer per run:
 ```powershell
-.venv\Scripts\python.exe main.py join https://meet.google.com/xxx-yyyy-zzz --alone-timeout 15
+uv run main.py join https://meet.google.com/xxx-yyyy-zzz --alone-timeout 15
 ```
 
 - Recording starts automatically once the bot is in the call.
@@ -84,7 +84,7 @@ Optional CLI flag to override the alone-in-meeting auto-leave timer per run:
 ### Transcribe an existing WAV file
 
 ```powershell
-.venv\Scripts\python.exe main.py transcribe path\to\audio.wav
+uv run main.py transcribe path\to\audio.wav
 ```
 
 ## How to Test
@@ -92,19 +92,19 @@ Optional CLI flag to override the alone-in-meeting auto-leave timer per run:
 ### 1. Run automated unit tests
 
 ```powershell
-.venv\Scripts\python.exe -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -v
 ```
 
 ### 2. Smoke test (imports, `.env`, and audio loopback device)
 
 ```powershell
-.venv\Scripts\python.exe -c "import meeting_bot, audio_recorder, transcriber; bot = meeting_bot.MeetingBot(); print('SELENIUM=', meeting_bot.SELENIUM_CORE_AVAILABLE, 'PYAUDIO=', audio_recorder.PYAUDIO_AVAILABLE, 'GROQ_SET=', bool(bot.groq_api_key))"
+uv run python -c "import meeting_bot, audio_recorder, transcriber; bot = meeting_bot.MeetingBot(); print('SELENIUM=', meeting_bot.SELENIUM_CORE_AVAILABLE, 'PYAUDIO=', audio_recorder.PYAUDIO_AVAILABLE, 'GROQ_SET=', bool(bot.groq_api_key))"
 ```
 
 ### 3. Browser launch test (no meeting needed)
 
 ```powershell
-.venv\Scripts\python.exe -c "from meeting_bot import MeetingBot; bot = MeetingBot(); bot._launch_browser(); print('browser=', bot._browser_used); bot.leave()"
+uv run python -c "from meeting_bot import MeetingBot; bot = MeetingBot(); bot._launch_browser(); print('browser=', bot._browser_used); bot.leave()"
 ```
 
 ### 4. Live end-to-end Google Meet test
@@ -112,7 +112,7 @@ Optional CLI flag to override the alone-in-meeting auto-leave timer per run:
 1. Start an instant meeting at `https://meet.google.com/new` in your regular browser (and make sure audio/speech plays so WASAPI loopback captures non-silent audio).
 2. Run:
    ```powershell
-   .venv\Scripts\python.exe main.py join https://meet.google.com/xxx-yyyy-zzz
+   uv run main.py join https://meet.google.com/xxx-yyyy-zzz
    ```
 3. Admit the bot if prompted, speak in the call, then press `Ctrl+C` (or end the call) and check `output/` for `audio.wav`, `transcript.txt`, `transcript.json`, and `summary.md`.
 

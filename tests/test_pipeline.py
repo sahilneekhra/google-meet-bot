@@ -160,6 +160,11 @@ class PipelineTests(unittest.TestCase):
     def test_is_alone_in_meeting_via_participant_count_and_page_text(self):
         bot = MeetingBot()
 
+        bot.driver = SimpleNamespace(page_source="<html>You're the only one here</html>")
+        bot.get_participant_count = lambda: 2  # banner takes precedence over count
+        self.assertTrue(bot.is_alone_in_meeting())
+
+        bot.driver = SimpleNamespace(page_source="<html>Active meeting</html>")
         bot.get_participant_count = lambda: 1
         self.assertTrue(bot.is_alone_in_meeting())
 
@@ -167,11 +172,39 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(bot.is_alone_in_meeting())
 
         bot.get_participant_count = lambda: None
-        bot.driver = SimpleNamespace(page_source="<html>You're the only one here</html>")
-        self.assertTrue(bot.is_alone_in_meeting())
-
-        bot.driver = SimpleNamespace(page_source="<html>Active meeting</html>")
         self.assertFalse(bot.is_alone_in_meeting())
+
+    def test_get_participant_count_ignores_toolbar_clock_and_reads_badge(self):
+        class _El:
+            def __init__(self, aria="", text="", siblings=None):
+                self._aria = aria
+                self.text = text
+                self._siblings = siblings or []
+
+            def get_attribute(self, name):
+                return self._aria if name == "aria-label" else ""
+
+            def find_elements(self, by, selector):
+                return self._siblings
+
+        class _FakeDriver:
+            def __init__(self, badge_text):
+                self._btn = _El(
+                    aria="People",
+                    text="",
+                    siblings=[_El(text="20:14"), _El(text=badge_text)],
+                )
+
+            def find_elements(self, by, selector):
+                if "People" in selector:
+                    return [self._btn]
+                return []
+
+        bot = MeetingBot()
+        bot.driver = _FakeDriver("1")
+        self.assertEqual(bot.get_participant_count(), 1)
+        bot.driver = _FakeDriver("2")
+        self.assertEqual(bot.get_participant_count(), 2)
 
     def test_wait_until_meeting_ends_auto_leaves_after_alone_timeout(self):
         class _FakeBot:
