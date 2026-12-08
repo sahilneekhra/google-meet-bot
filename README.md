@@ -12,7 +12,7 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 - `.env.example` — Template for private environment variables (safe to commit).
 - `.env` — Your local secrets (ignored by Git via `.gitignore`; do not commit).
 
-## Prerequisites
+## Prerequisites 
 
 - Windows 10/11 (for WASAPI loopback audio capture)
 - Python `>=3.14` (see `.python-version` and `pyproject.toml`)
