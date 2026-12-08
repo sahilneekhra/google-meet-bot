@@ -1,7 +1,7 @@
 [project]
-name = "meeting-bot-submission"
+name = "google-meet-bot"
 version = "0.1.0"
-description = "Add your description here"
+description = "Automated Google Meet bot with WASAPI audio capture and Groq transcription"
 readme = "README.md"
 authors = [
     { email = "sahil.neekhra234@gmail.com" }
@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-meeting-bot-submission = "meeting_bot_submission:main"
+google-meet-bot = "google_meet_bot:main"
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

@@ -1,4 +1,4 @@
-# Meeting Bot Submission
+# Google Meet Bot
 
 End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio recording (`audio_recorder.py`), Groq Whisper transcription & LLM summarization (`transcriber.py`), and a unified CLI (`main.py`).
 
