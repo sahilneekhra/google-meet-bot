@@ -56,7 +56,7 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
    - `HEADLESS` (default: `false`) — `true` to hide the browser window
    - `BROWSER` (default: `auto`) — `auto` (prefers Edge, then Chrome), `edge`, or `chrome`
    - `GROQ_WHISPER_MODEL` (default: `whisper-large-v3-turbo`)
-   - `GROQ_SUMMARY_MODEL` (default: `llama-3.3-70b-versatile`)
+   - `GROQ_SUMMARY_MODEL` (default: `qwen/qwen3.8-27b`)
    - `GROQ_LANGUAGE` (default: empty = auto-detect)
    - `OUTPUT_DIR` (default: `output`)
 
