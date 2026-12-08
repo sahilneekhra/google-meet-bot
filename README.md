@@ -11,7 +11,7 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 - `config/settings.py` — Shareable defaults (`Config`, `BotConfig`, `GroqConfig`, `OutputConfig`); loads secrets from `.env`.
 - `.env.example` — Template for private environment variables (safe to commit).
 - `.env` — Your local secrets (ignored by Git via `.gitignore`; do not commit).
-
+ 
 ## Prerequisites 
 
 - Windows 10/11 (for WASAPI loopback audio capture)
