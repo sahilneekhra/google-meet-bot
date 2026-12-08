@@ -71,6 +71,44 @@ Automated Selenium-based browser bot for joining Google Meet sessions (`meeting_
 .venv\Scripts\python.exe -c "import time; from meeting_bot import MeetingBot; bot = MeetingBot(); bot.join('https://meet.google.com/xxx-yyyy-zzz'); input('Press Enter to leave...'); bot.leave()"
 ```
 
+## How to Test
+
+### 1. Smoke test (imports, `.env`, and browser drivers)
+
+Checks that `config/settings.py` loads `GROQ_API_KEY` from `.env` and that Selenium/WebDriver imports are ready (does not open a browser):
+
+```powershell
+.venv\Scripts\python.exe -c "import meeting_bot; bot = meeting_bot.MeetingBot(); print('SELENIUM=', meeting_bot.SELENIUM_CORE_AVAILABLE, 'EDGE=', meeting_bot.EDGE_AVAILABLE, 'CHROME=', meeting_bot.CHROME_AVAILABLE, 'GROQ_SET=', bool(bot.groq_api_key))"
+```
+
+Expected: `SELENIUM= True EDGE= True CHROME= True GROQ_SET= True`.
+
+### 2. Browser launch test (no meeting needed)
+
+Verifies that Edge or Chrome is found and WebDriver launches and closes cleanly:
+
+```powershell
+.venv\Scripts\python.exe -c "from meeting_bot import MeetingBot; bot = MeetingBot(); bot._launch_browser(); print('browser=', bot._browser_used); bot.leave()"
+```
+
+### 3. Live Google Meet test
+
+1. Open [Google Meet](https://meet.google.com/new) in your regular browser to start a test meeting and copy the meeting URL.
+2. Run the bot against that URL (`HEADLESS=false` by default so you can watch the browser):
+   ```powershell
+   .venv\Scripts\python.exe -c "from meeting_bot import MeetingBot; bot = MeetingBot(); bot.join('https://meet.google.com/xxx-yyyy-zzz'); print('in_meeting=', bot.is_in_meeting()); print('participants=', bot.get_participant_names()); bot.take_screenshot('meeting_screenshot.png'); input('Press Enter to leave...'); bot.leave()"
+   ```
+3. If the bot joins as a guest, click **Admit** in your host Meet window.
+4. Check `meeting_screenshot.png` to confirm the call view, then press `Enter` in the terminal to test `bot.leave()`.
+
+### 4. Git safety check
+
+Before committing or pushing, verify `.env` and `.browser_profile/` appear under `Ignored files`:
+
+```powershell
+git status --ignored
+```
+
 ## Git Safety
 
 - **Safe to push:** `meeting_bot.py`, `config/`, `.env.example`, `.gitignore`, `README.md`, `pyproject.toml`
