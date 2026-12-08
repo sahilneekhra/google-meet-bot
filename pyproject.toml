@@ -8,6 +8,8 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "groq>=1.7.0",
+    "pyaudiowpatch>=0.2.12.9",
     "python-dotenv>=1.2.4",
     "selenium>=4.54.0",
     "undetected-chromedriver>=3.5.5",

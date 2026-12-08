@@ -202,10 +202,28 @@ class MeetingBot:
         self._participant_names: list[str] = []
         self._auto_admit_thread: Optional[threading.Thread] = None
         self._stop_admit_thread = threading.Event()
+        self._stop_participant_thread = threading.Event()
+        self._driver_lock = threading.Lock()
 
     # ──────────────────────────────────
     # Public API
     # ──────────────────────────────────
+
+    def setup_login(self) -> None:
+        """Open the persistent browser profile at Google sign-in so the user can log in once."""
+        if not SELENIUM_CORE_AVAILABLE:
+            raise MeetingBotError(
+                "Selenium is not installed.\n"
+                "Run: uv add selenium webdriver-manager"
+            )
+        log.info("Launching browser for manual Google sign-in…")
+        self._launch_browser()
+        try:
+            self.driver.get("https://accounts.google.com")
+            print("\nSign in to your Google account in the browser window.")
+            input("Press Enter here once sign-in is complete to save the profile and close… ")
+        finally:
+            self.leave()
 
     def join(self, meeting_url: str) -> bool:
         """Join the meeting. Returns True on success."""
@@ -215,7 +233,7 @@ class MeetingBot:
         if not SELENIUM_CORE_AVAILABLE:
             raise MeetingBotError(
                 "Selenium is not installed.\n"
-                "Run: pip install selenium webdriver-manager"
+                "Run: uv add selenium webdriver-manager"
             )
 
         self._launch_browser()
@@ -233,8 +251,9 @@ class MeetingBot:
         self._handle_lobby()
 
         # After clicking "Ask to join", if we end up in the waiting room,
-        # try to auto-admit via the host account in a background thread.
-        self._start_auto_admit_if_needed()
+        # try to auto-admit and wait for admission before confirming.
+        if self._start_auto_admit_if_needed():
+            self._wait_for_admission()
 
         self._confirm_joined()
         self._in_meeting = True
@@ -245,66 +264,72 @@ class MeetingBot:
 
     def is_in_meeting(self) -> bool:
         """Return True while the call is still active."""
-        if not self._in_meeting or not self.driver:
-            return False
+        with self._driver_lock:
+            if not self._in_meeting or not self.driver:
+                return False
 
-        leave_selectors = [
-            '[aria-label*="Leave call"]',
-            '[aria-label*="leave call"]',
-            '[data-tooltip*="Leave"]',
-            '[aria-label*="Hang up"]',
-        ]
-        for sel in leave_selectors:
-            try:
-                if self.driver.find_element(By.CSS_SELECTOR, sel):
-                    return True
-            except Exception:
-                continue
-
-        try:
-            self.driver.find_element(
-                By.XPATH,
-                '//div[@role="region" and (contains(@aria-label,"call controls") '
-                'or contains(@aria-label,"Call controls"))]'
-            )
-            return True
-        except Exception:
-            pass
-
-        try:
-            page_text = self.driver.page_source.lower()
-            ended_signals = [
-                "you left the meeting", "you've been removed",
-                "the meeting has ended", "return to home screen", "rejoin",
+            leave_selectors = [
+                '[aria-label*="Leave call"]',
+                '[aria-label*="leave call"]',
+                '[data-tooltip*="Leave"]',
+                '[aria-label*="Hang up"]',
             ]
-            if any(sig in page_text for sig in ended_signals):
+            for sel in leave_selectors:
+                try:
+                    if self.driver.find_element(By.CSS_SELECTOR, sel):
+                        return True
+                except Exception:
+                    continue
+
+            try:
+                self.driver.find_element(
+                    By.XPATH,
+                    '//div[@role="region" and (contains(@aria-label,"call controls") '
+                    'or contains(@aria-label,"Call controls"))]'
+                )
+                return True
+            except Exception:
+                pass
+
+            try:
+                page_text = self.driver.page_source.lower()
+                ended_signals = [
+                    "you left the meeting", "you've been removed",
+                    "the meeting has ended", "return to home screen", "rejoin",
+                ]
+                if any(sig in page_text for sig in ended_signals):
+                    self._in_meeting = False
+                    return False
+                if "meet.google.com" in self.driver.current_url.lower():
+                    return True
+            except WebDriverException:
                 self._in_meeting = False
                 return False
-            if "meet.google.com" in self.driver.current_url.lower():
-                return True
-        except Exception:
-            pass
+            except Exception:
+                pass
 
-        log.debug("is_in_meeting(): could not confirm state — assuming still active.")
-        return True
+            log.debug("is_in_meeting(): could not confirm state — assuming still active.")
+            return True
 
     def leave(self):
         """Leave the meeting and close the browser."""
         self._stop_admit_thread.set()
+        self._stop_participant_thread.set()
         log.info("Bot leaving the meeting…")
-        if self.driver:
-            try:
-                btn = self.driver.find_element(By.CSS_SELECTOR, '[aria-label*="Leave call"]')
-                btn.click()
-                time.sleep(2)
-            except Exception:
-                pass
-            finally:
+        with self._driver_lock:
+            if self.driver:
                 try:
-                    self.driver.quit()
+                    btn = self.driver.find_element(By.CSS_SELECTOR, '[aria-label*="Leave call"]')
+                    btn.click()
+                    time.sleep(2)
                 except Exception:
                     pass
-                self.driver = None
+                finally:
+                    try:
+                        self.driver.quit()
+                    except Exception:
+                        pass
+                    self.driver = None
         self._in_meeting = False
         log.info("Browser closed.")
 
@@ -715,10 +740,14 @@ class MeetingBot:
             self._click_join_button_when_ready(max_wait=15)
             time.sleep(2)
             if self._check_lobby_outcome() == "rejected":
+                try:
+                    self.take_screenshot("lobby_rejected.png")
+                except Exception:
+                    pass
                 raise MeetingBotError(
                     "Meet repeatedly rejected the join attempt. "
                     "The meeting link may not be active yet, or the host "
-                    "has restricted access."
+                    "has restricted access (run 'python main.py setup-login' to sign in)."
                 )
 
         else:  # unknown
@@ -776,7 +805,7 @@ class MeetingBot:
     # Auto-admit (waiting room bypass)
     # ──────────────────────────────────
 
-    def _start_auto_admit_if_needed(self):
+    def _start_auto_admit_if_needed(self) -> bool:
         """
         If the bot landed in a waiting room, try to admit it automatically
         by opening a second browser tab signed in as the meeting host and
@@ -787,13 +816,13 @@ class MeetingBot:
           - That account is signed in (via setup-login or auto sign-in)
 
         If the bot is already in the call (signed-in, no waiting room), this
-        method does nothing.
+        method does nothing and returns False.
         """
         time.sleep(2)
         try:
             page_text = self.driver.page_source.lower()
         except Exception:
-            return
+            return False
 
         in_waiting_room = any(sig in page_text for sig in [
             "someone will let you in",
@@ -804,7 +833,7 @@ class MeetingBot:
 
         if not in_waiting_room:
             log.info("Not in waiting room — no auto-admit needed.")
-            return
+            return False
 
         log.info(
             "Bot is in the waiting room. Starting auto-admit watcher…\n"
@@ -819,6 +848,7 @@ class MeetingBot:
             daemon=True,
         )
         self._auto_admit_thread.start()
+        return True
 
     def _auto_admit_loop(self):
         """
@@ -939,12 +969,13 @@ class MeetingBot:
         from the Meet UI. These are used to label transcript segments
         with real names instead of generic 'Speaker 1', 'Speaker 2'.
         """
+        self._stop_participant_thread.clear()
         t = threading.Thread(target=self._track_participants_loop, daemon=True)
         t.start()
 
     def _track_participants_loop(self):
         """Poll Meet's participant panel for names every 10 seconds."""
-        while not self._stop_admit_thread.is_set():
+        while not self._stop_participant_thread.is_set():
             try:
                 names = self._read_participant_names()
                 for name in names:
@@ -953,7 +984,7 @@ class MeetingBot:
                         log.info(f"Participant detected: {name}")
             except Exception:
                 pass
-            time.sleep(10)
+            self._stop_participant_thread.wait(10)
 
     def _read_participant_names(self) -> list[str]:
         """
@@ -961,48 +992,51 @@ class MeetingBot:
         Returns a list of display names found.
         """
         names = []
-        try:
-            # Try to open the participants panel if it's not already open
+        with self._driver_lock:
+            if not self.driver:
+                return []
             try:
-                people_btn = self.driver.find_element(
-                    By.XPATH,
-                    '//button[contains(@aria-label,"people") or '
-                    'contains(@aria-label,"participants") or '
-                    'contains(@aria-label,"People")]'
-                )
-                if people_btn.is_displayed():
-                    people_btn.click()
-                    time.sleep(1)
-            except NoSuchElementException:
-                pass
+                # Try each known selector for participant name elements first
+                for sel in SELECTORS["participant_name"]:
+                    try:
+                        elements = self.driver.find_elements(By.CSS_SELECTOR, sel)
+                        for el in elements:
+                            name = (el.get_attribute("data-self-name") or el.text or "").strip()
+                            if name and len(name) > 1:
+                                names.append(name)
+                    except Exception:
+                        continue
 
-            # Try each known selector for participant name elements
-            for sel in SELECTORS["participant_name"]:
+                # Open the participants panel only if no names are visible yet
+                if not names:
+                    try:
+                        people_btn = self.driver.find_element(
+                            By.XPATH,
+                            '//button[contains(@aria-label,"people") or '
+                            'contains(@aria-label,"participants") or '
+                            'contains(@aria-label,"People")]'
+                        )
+                        if people_btn.is_displayed():
+                            people_btn.click()
+                    except NoSuchElementException:
+                        pass
+
+                # Also try XPath-based approach
                 try:
-                    elements = self.driver.find_elements(By.CSS_SELECTOR, sel)
+                    elements = self.driver.find_elements(
+                        By.XPATH,
+                        '//div[@role="listitem"]//div[contains(@class,"participant") or '
+                        '@data-participant-id]//span[string-length(text()) > 1]'
+                    )
                     for el in elements:
-                        name = (el.get_attribute("data-self-name") or el.text or "").strip()
-                        if name and len(name) > 1:
+                        name = el.text.strip()
+                        if name and len(name) > 1 and not name.isdigit():
                             names.append(name)
                 except Exception:
-                    continue
+                    pass
 
-            # Also try XPath-based approach
-            try:
-                elements = self.driver.find_elements(
-                    By.XPATH,
-                    '//div[@role="listitem"]//div[contains(@class,"participant") or '
-                    '@data-participant-id]//span[string-length(text()) > 1]'
-                )
-                for el in elements:
-                    name = el.text.strip()
-                    if name and len(name) > 1 and not name.isdigit():
-                        names.append(name)
             except Exception:
                 pass
-
-        except Exception:
-            pass
 
         # Deduplicate while preserving order
         seen = set()

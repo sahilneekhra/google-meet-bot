@@ -55,11 +55,31 @@ class BotConfig:
 
 
 @dataclass
+class GroqConfig:
+    """Groq API settings (API key is read from .env)."""
+
+    api_key: str = os.getenv("GROQ_API_KEY", "").strip()
+    whisper_model: str = os.getenv("GROQ_WHISPER_MODEL", "whisper-large-v3-turbo")
+    summary_model: str = os.getenv("GROQ_SUMMARY_MODEL", "llama-3.3-70b-versatile")
+    language: str = os.getenv("GROQ_LANGUAGE", "").strip()
+
+
+@dataclass
+class OutputConfig:
+    """Output & recording settings."""
+
+    dir: str = os.getenv("OUTPUT_DIR", "output")
+    max_chunk_mb: float = float(os.getenv("MAX_AUDIO_CHUNK_MB", "20.0"))
+
+
+@dataclass
 class Config:
     """Top-level settings object."""
 
     groq_api_key: str = os.getenv("GROQ_API_KEY", "").strip()
     bot: BotConfig = field(default_factory=BotConfig)
+    groq: GroqConfig = field(default_factory=GroqConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
 
 
 config = Config()

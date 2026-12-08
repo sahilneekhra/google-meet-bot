@@ -14,3 +14,8 @@ wheels/
 
 # Saved browser profiles / cookies
 .browser_profile/
+
+# Recorded audio, transcripts, and debug screenshots
+output/
+meeting_screenshot.png
+lobby_rejected.png
