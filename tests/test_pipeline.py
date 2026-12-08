@@ -206,6 +206,35 @@ class PipelineTests(unittest.TestCase):
         bot.driver = _FakeDriver("2")
         self.assertEqual(bot.get_participant_count(), 2)
 
+    def test_get_participant_count_drops_to_one_after_seeing_multiple_tiles(self):
+        class _Tile:
+            def __init__(self, pid):
+                self._pid = pid
+
+            def get_attribute(self, name):
+                return self._pid if name == "data-participant-id" else ""
+
+        class _TileDriver:
+            def __init__(self, pids):
+                self._pids = pids
+                self.page_source = "<html>Active call</html>"
+
+            def find_elements(self, by, selector):
+                if selector == "[data-participant-id]":
+                    return [_Tile(pid) for pid in self._pids]
+                return []
+
+        bot = MeetingBot()
+        bot.driver = _TileDriver(["bot-id", "sahil-id"])
+        self.assertEqual(bot.get_participant_count(), 2)
+        self.assertFalse(bot.is_alone_in_meeting())
+
+        # When the other participant leaves and Meet hides the People badge,
+        # count should drop to 1 instead of returning None.
+        bot.driver = _TileDriver(["bot-id"])
+        self.assertEqual(bot.get_participant_count(), 1)
+        self.assertTrue(bot.is_alone_in_meeting())
+
     def test_wait_until_meeting_ends_auto_leaves_after_alone_timeout(self):
         class _FakeBot:
             def __init__(self, alone_sequence):

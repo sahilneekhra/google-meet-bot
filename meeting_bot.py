@@ -54,7 +54,7 @@ try:
 except ImportError:
     SELENIUM_CORE_AVAILABLE = False
     class By:
-        ID = "id"; CSS_SELECTOR = "css selector"; XPATH = "xpath"
+        ID = "id"; CSS_SELECTOR = "css selector"; XPATH = "xpath"; TAG_NAME = "tag name"
     class WebDriverWait:
         def __init__(self, *a, **k): pass
         def until(self, *a, **k): pass
@@ -200,6 +200,7 @@ class MeetingBot:
         self._meeting_url: str = ""
         self._browser_used: str = "unknown"
         self._participant_names: list[str] = []
+        self._saw_multiple_participants: bool = False
         self._auto_admit_thread: Optional[threading.Thread] = None
         self._stop_admit_thread = threading.Event()
         self._stop_participant_thread = threading.Event()
@@ -228,6 +229,7 @@ class MeetingBot:
     def join(self, meeting_url: str) -> bool:
         """Join the meeting. Returns True on success."""
         self._meeting_url = meeting_url
+        self._saw_multiple_participants = False
         log.info(f"Bot starting — target: {meeting_url}")
 
         if not SELENIUM_CORE_AVAILABLE:
@@ -354,6 +356,11 @@ class MeetingBot:
 
     def get_participant_count(self) -> Optional[int]:
         """Return the current participant count shown in Meet's UI, or None if unavailable."""
+        def _record(count: int) -> int:
+            if count >= 2:
+                self._saw_multiple_participants = True
+            return count
+
         with self._driver_lock:
             if not self.driver:
                 return None
@@ -372,12 +379,12 @@ class MeetingBot:
                         aria = el.get_attribute("aria-label") or ""
                         aria_nums = re.findall(r"\b\d+\b", aria)
                         if aria_nums:
-                            return int(aria_nums[0])
+                            return _record(int(aria_nums[0]))
 
                         for line in (el.text or "").splitlines():
                             token = line.strip()
                             if token.isdigit():
-                                return int(token)
+                                return _record(int(token))
 
                         # Check sibling badge elements whose entire text is a plain integer
                         # (avoids matching timestamps like "20:14" in the toolbar).
@@ -385,7 +392,7 @@ class MeetingBot:
                         for sib in siblings:
                             token = (sib.text or "").strip()
                             if token.isdigit():
-                                return int(token)
+                                return _record(int(token))
                     except Exception:
                         continue
 
@@ -396,11 +403,11 @@ class MeetingBot:
                     '//div[@role="listitem"][@data-participant-id or .//*[@data-participant-id]]',
                 )
                 if list_items:
-                    return len(list_items)
+                    return _record(len(list_items))
             except Exception:
                 pass
 
-            # Fallback: unique participant IDs in the DOM (only reliable when >= 2)
+            # Fallback: unique participant IDs in the DOM
             try:
                 tiles = self.driver.find_elements(By.CSS_SELECTOR, "[data-participant-id]")
                 ids = {
@@ -409,7 +416,9 @@ class MeetingBot:
                 }
                 ids.discard("")
                 if len(ids) >= 2:
-                    return len(ids)
+                    return _record(len(ids))
+                if self._saw_multiple_participants:
+                    return max(1, len(ids)) if len(ids) <= 1 else len(ids)
             except Exception:
                 pass
         return None
