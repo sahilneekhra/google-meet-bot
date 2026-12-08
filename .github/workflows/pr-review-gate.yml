@@ -1,0 +1,78 @@
+name: PR Review Gate
+
+on:
+  workflow_run:
+    workflows:
+      - Tests
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  gate-review-request:
+    name: Gate review request on test results
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update review request based on test conclusion
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const headSha = context.payload.workflow_run.head_sha;
+            const conclusion = context.payload.workflow_run.conclusion;
+
+            const { data: openPrs } = await github.rest.pulls.list({
+              owner,
+              repo,
+              state: "open",
+              per_page: 100,
+            });
+
+            const pr = openPrs.find((item) => item.head.sha === headSha);
+            if (!pr) {
+              core.info(`No open PR found for head SHA ${headSha}; skipping.`);
+              return;
+            }
+
+            if (pr.user.login === owner) {
+              core.info(`PR #${pr.number} was opened by ${owner}; skipping self-review request.`);
+              return;
+            }
+
+            const alreadyRequested = (pr.requested_reviewers || []).some(
+              (reviewer) => reviewer.login === owner
+            );
+
+            if (conclusion === "success") {
+              if (pr.draft) {
+                core.info(`PR #${pr.number} is a draft; skipping review request.`);
+                return;
+              }
+              if (!alreadyRequested) {
+                await github.rest.pulls.requestReviewers({
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  reviewers: [owner],
+                });
+                core.info(`Tests passed: requested review from ${owner} on PR #${pr.number}.`);
+              } else {
+                core.info(`Review already requested from ${owner} on PR #${pr.number}.`);
+              }
+            } else {
+              if (alreadyRequested) {
+                await github.rest.pulls.removeRequestedReviewers({
+                  owner,
+                  repo,
+                  pull_number: pr.number,
+                  reviewers: [owner],
+                });
+                core.info(`Tests did not pass (${conclusion}): removed review request for ${owner} on PR #${pr.number}.`);
+              } else {
+                core.info(`Tests did not pass (${conclusion}): leaving PR #${pr.number} without review request.`);
+              }
+            }
