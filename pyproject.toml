@@ -7,7 +7,12 @@ authors = [
     { email = "sahil.neekhra234@gmail.com" }
 ]
 requires-python = ">=3.14"
-dependencies = []
+dependencies = [
+    "python-dotenv>=1.2.4",
+    "selenium>=4.54.0",
+    "undetected-chromedriver>=3.5.5",
+    "webdriver-manager>=4.1.2",
+]
 
 [project.scripts]
 meeting-bot-submission = "meeting_bot_submission:main"
