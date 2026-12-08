@@ -1,0 +1,17 @@
+[project]
+name = "meeting-bot-submission"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { email = "sahil.neekhra234@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = []
+
+[project.scripts]
+meeting-bot-submission = "meeting_bot_submission:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
