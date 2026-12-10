@@ -14,9 +14,9 @@ End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio
 
 ## Prerequisites 
 
-- Windows 10/11 (for WASAPI loopback audio capture)
+- Windows 10/11 (WASAPI loopback audio capture) **or** Docker (Linux container with PulseAudio + Chrome + Xvfb)
 - Python `>=3.14` (see `.python-version` and `pyproject.toml`)
-- Microsoft Edge or Google Chrome installed
+- Microsoft Edge or Google Chrome installed (for local runs without Docker)
 - [`uv`](https://docs.astral.sh/uv/) (recommended)
 
 ## Setup
@@ -85,6 +85,40 @@ uv run main.py join https://meet.google.com/xxx-yyyy-zzz --alone-timeout 15
 
 ```powershell
 uv run main.py transcribe path\to\audio.wav
+```
+
+## Running with Docker
+
+Docker packages Python, `uv`, Google Chrome, PulseAudio (`meet_sink.monitor`), and `Xvfb` (virtual display with `HEADLESS=false` for better Google Meet compatibility) so it runs identically on any Linux server or Docker Desktop.
+
+Two folders are mounted as volumes so your data persists outside the container:
+- `./.browser_profile:/app/.browser_profile` — keeps your Google Chrome login session
+- `./output:/app/output` — saves `audio.wav`, `transcript.txt`, `transcript.json`, and `summary.md`
+
+### 1. Build the image
+
+```powershell
+docker compose build
+```
+
+### 2. Sign in to Google once (via VNC)
+
+`setup-login` starts a VNC server on `localhost:5900` inside the container:
+```powershell
+docker compose run --rm --service-ports meet-bot setup-login
+```
+Connect with any VNC viewer to `localhost:5900`, sign into your Google account in Chrome, then press `Enter` in the terminal to save `.browser_profile/chrome_profile`.
+
+### 3. Join a live Google Meet call in Docker
+
+```powershell
+docker compose run --rm meet-bot join https://meet.google.com/xxx-yyyy-zzz
+```
+
+### 4. Transcribe an existing WAV file in Docker
+
+```powershell
+docker compose run --rm meet-bot transcribe /app/output/audio.wav
 ```
 
 ## How to Test

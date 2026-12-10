@@ -1,15 +1,22 @@
 """
-Windows WASAPI loopback audio recorder and WAV chunker.
+Cross-platform system audio loopback recorder and WAV chunker.
 
-Captures system playback audio (including Google Meet call audio) without
-requiring a virtual audio cable, and splits large WAV files into chunks
-below Groq Whisper's upload limit.
+- Windows: captures playback audio via WASAPI loopback (`pyaudiowpatch`).
+- Linux / Docker: captures PulseAudio monitor audio via `ffmpeg` (default source: `meet_sink.monitor`).
+
+Also splits large WAV files into chunks below Groq Whisper's upload limit.
 """
 
 from dataclasses import dataclass
 import logging
+import os
 from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
 import threading
+import time
 from typing import Optional
 import wave
 
@@ -67,15 +74,26 @@ def _find_loopback_device(pa: "pyaudio.PyAudio") -> dict:
     return loopbacks[0]
 
 
-class AudioRecorder:
-    """Records system audio via WASAPI loopback into a WAV file."""
+def _is_windows() -> bool:
+    return sys.platform == "win32"
 
-    def __init__(self, output_path: Path | str, frames_per_buffer: int = 1024):
+
+class AudioRecorder:
+    """Records system audio into a WAV file (WASAPI on Windows, PulseAudio on Linux)."""
+
+    def __init__(
+        self,
+        output_path: Path | str,
+        frames_per_buffer: int = 1024,
+        pulse_source: Optional[str] = None,
+    ):
         self.output_path = Path(output_path)
         self.frames_per_buffer = frames_per_buffer
+        self.pulse_source = pulse_source or os.getenv("PULSE_SOURCE", "meet_sink.monitor")
         self._pa: Optional["pyaudio.PyAudio"] = None
         self._stream = None
         self._wave_file: Optional[wave.Wave_write] = None
+        self._proc: Optional[subprocess.Popen] = None
         self._lock = threading.Lock()
         self._recording = False
         self._frames_written = 0
@@ -85,15 +103,21 @@ class AudioRecorder:
         self._device_name = "unknown"
 
     def start(self) -> None:
-        """Start capturing loopback audio to `self.output_path`."""
+        """Start capturing system audio to `self.output_path`."""
+        if self._recording:
+            return
+        self.output_path.parent.mkdir(parents=True, exist_ok=True)
+        if _is_windows():
+            self._start_windows_wasapi()
+        else:
+            self._start_linux_pulse()
+
+    def _start_windows_wasapi(self) -> None:
         if not PYAUDIO_AVAILABLE:
             raise AudioRecorderError(
                 "pyaudiowpatch is not installed. Run: uv add pyaudiowpatch"
             )
-        if self._recording:
-            return
 
-        self.output_path.parent.mkdir(parents=True, exist_ok=True)
         pa = pyaudio.PyAudio()
         try:
             loopback = _find_loopback_device(pa)
@@ -138,11 +162,70 @@ class AudioRecorder:
             self._cleanup()
             raise
 
+    def _start_linux_pulse(self) -> None:
+        ffmpeg_bin = shutil.which("ffmpeg")
+        if not ffmpeg_bin:
+            raise AudioRecorderError(
+                "ffmpeg is not installed. Install ffmpeg and pulseaudio to capture audio on Linux."
+            )
+
+        self._sample_rate = 48000
+        self._channels = 2
+        self._device_name = f"pulse:{self.pulse_source}"
+        self._frames_written = 0
+
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "pulse",
+            "-i",
+            self.pulse_source,
+            "-acodec",
+            "pcm_s16le",
+            "-ar",
+            str(self._sample_rate),
+            "-ac",
+            str(self._channels),
+            str(self.output_path),
+        ]
+        self._proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        time.sleep(0.25)
+        if self._proc.poll() is not None:
+            err = ""
+            if self._proc.stderr is not None:
+                err = self._proc.stderr.read().decode("utf-8", errors="replace").strip()
+            self._cleanup()
+            raise AudioRecorderError(
+                f"Failed to start PulseAudio capture from '{self.pulse_source}': {err or 'ffmpeg exited'}"
+            )
+        self._recording = True
+        log.info(
+            f"Recording PulseAudio ({self._sample_rate} Hz, {self._channels} ch) "
+            f"from '{self.pulse_source}' -> {self.output_path}"
+        )
+
     def stop(self) -> RecordingResult:
         """Stop recording, finalize the WAV file, and return capture statistics."""
         with self._lock:
             self._recording = False
         self._cleanup()
+
+        if self._frames_written == 0 and self.output_path.is_file():
+            try:
+                with wave.open(str(self.output_path), "rb") as wf:
+                    self._frames_written = wf.getnframes()
+                    self._sample_rate = wf.getframerate() or self._sample_rate
+                    self._channels = wf.getnchannels() or self._channels
+            except Exception:
+                pass
 
         duration = (
             self._frames_written / float(self._sample_rate)
@@ -164,6 +247,28 @@ class AudioRecorder:
         )
 
     def _cleanup(self) -> None:
+        if self._proc is not None:
+            try:
+                if self._proc.poll() is None:
+                    sig = getattr(signal, "SIGINT", signal.SIGTERM)
+                    self._proc.send_signal(sig)
+                    try:
+                        self._proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self._proc.terminate()
+                        self._proc.wait(timeout=3)
+            except Exception:
+                try:
+                    self._proc.kill()
+                except Exception:
+                    pass
+            if self._proc.stderr is not None:
+                try:
+                    self._proc.stderr.close()
+                except Exception:
+                    pass
+            self._proc = None
+
         if self._stream is not None:
             try:
                 if self._stream.is_active():

@@ -3,9 +3,11 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
-from audio_recorder import split_wav_if_needed
+import audio_recorder
+from audio_recorder import AudioRecorder, AudioRecorderError, split_wav_if_needed
 from config.settings import config
 import main as cli_main
 from meeting_bot import MeetingBot
@@ -258,6 +260,55 @@ class PipelineTests(unittest.TestCase):
     def test_alone_timeout_default_is_positive_float(self):
         self.assertIsInstance(config.bot.alone_timeout_seconds, float)
         self.assertGreater(config.bot.alone_timeout_seconds, 0.0)
+
+    def test_linux_pulse_recorder_writes_stats_and_stops_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "pulse.wav"
+
+            class _FakeProc:
+                def __init__(self):
+                    self.stderr = SimpleNamespace(read=lambda: b"", close=lambda: None)
+                    self.signals = []
+                    self.terminated = False
+
+                def poll(self):
+                    return None if not self.terminated else 0
+
+                def send_signal(self, sig):
+                    self.signals.append(sig)
+                    _write_test_wav(out, duration_sec=0.5, rate=48000, channels=2)
+                    self.terminated = True
+
+                def wait(self, timeout=None):
+                    return 0
+
+            fake_proc = _FakeProc()
+            with (
+                patch("audio_recorder._is_windows", return_value=False),
+                patch("audio_recorder.shutil.which", return_value="/usr/bin/ffmpeg"),
+                patch("audio_recorder.subprocess.Popen", return_value=fake_proc) as popen_mock,
+            ):
+                rec = AudioRecorder(out, pulse_source="meet_sink.monitor")
+                rec.start()
+                result = rec.stop()
+
+            cmd = popen_mock.call_args.args[0]
+            self.assertIn("pulse", cmd)
+            self.assertIn("meet_sink.monitor", cmd)
+            self.assertEqual(result.frames_written, 24000)
+            self.assertAlmostEqual(result.duration_seconds, 0.5, places=2)
+            self.assertEqual(result.device_name, "pulse:meet_sink.monitor")
+
+    def test_linux_pulse_recorder_missing_ffmpeg_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "pulse.wav"
+            with (
+                patch("audio_recorder._is_windows", return_value=False),
+                patch("audio_recorder.shutil.which", return_value=None),
+            ):
+                rec = AudioRecorder(out)
+                with self.assertRaises(AudioRecorderError):
+                    rec.start()
 
 
 if __name__ == "__main__":

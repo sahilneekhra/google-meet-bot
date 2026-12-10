@@ -178,7 +178,12 @@ def _find_edge_binary() -> Optional[str]:
 
 def _find_chrome_binary() -> Optional[str]:
     import shutil
-    found = shutil.which("google-chrome") or shutil.which("chrome")
+    found = (
+        shutil.which("google-chrome")
+        or shutil.which("chrome")
+        or shutil.which("chromium")
+        or shutil.which("chromium-browser")
+    )
     if found:
         return found
     for p in CHROME_BINARY_PATHS_WINDOWS:
@@ -601,6 +606,11 @@ class MeetingBot:
         log.info(f"Launching Google Chrome: {chrome_bin}")
         profile_dir = Path(config.bot.chrome_profile_dir).resolve() / "chrome_profile"
         profile_dir.mkdir(parents=True, exist_ok=True)
+        for lock_name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+            try:
+                (profile_dir / lock_name).unlink(missing_ok=True)
+            except Exception:
+                pass
         chrome_major = self._get_chrome_major_version(chrome_bin)
 
         if UC_AVAILABLE:
@@ -645,8 +655,19 @@ class MeetingBot:
             options.add_experimental_option("prefs", self._common_prefs())
             options.add_experimental_option("excludeSwitches", ["enable-automation"])
             options.add_experimental_option("useAutomationExtension", False)
-            self.driver = webdriver.Chrome(options=options)
-            self._browser_used = "Google Chrome (Selenium Manager)"
+            driver_path = os.getenv("CHROMEDRIVER_PATH", "").strip()
+            if not driver_path and "chromium" in Path(chrome_bin).name.lower():
+                if Path("/usr/bin/chromedriver").is_file():
+                    driver_path = "/usr/bin/chromedriver"
+            if driver_path:
+                self.driver = webdriver.Chrome(
+                    service=ChromeService(executable_path=driver_path),
+                    options=options,
+                )
+                self._browser_used = f"Google Chrome ({driver_path})"
+            else:
+                self.driver = webdriver.Chrome(options=options)
+                self._browser_used = "Google Chrome (Selenium Manager)"
             log.info("✅ Chrome launched via Selenium Manager.")
         except Exception as e:
             raise MeetingBotError(

@@ -1,0 +1,17 @@
+services:
+  meet-bot:
+    build: .
+    shm_size: "2gb"
+    env_file:
+      - .env
+    environment:
+      BROWSER: chrome
+      HEADLESS: "false"
+      CHROME_PROFILE_DIR: /app/.browser_profile
+      OUTPUT_DIR: /app/output
+      PULSE_SOURCE: meet_sink.monitor
+    ports:
+      - "5900:5900"
+    volumes:
+      - ./.browser_profile:/app/.browser_profile
+      - ./output:/app/output

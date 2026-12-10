@@ -1,0 +1,12 @@
+.git/
+.github/
+.venv/
+.env
+.browser_profile/
+output/
+__pycache__/
+*.py[codz]
+*.png
+.pytest_cache/
+.ruff_cache/
+tests/
