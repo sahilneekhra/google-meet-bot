@@ -8,10 +8,14 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "groq>=1.7.0",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.10",
     "pyaudiowpatch>=0.2.12.9",
     "python-dotenv>=1.2.4",
     "selenium>=4.54.0",
+    "sqlalchemy>=2.1.10",
     "undetected-chromedriver>=3.5.5",
     "webdriver-manager>=4.1.2",
 ]

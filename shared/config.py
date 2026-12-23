@@ -74,6 +74,23 @@ class OutputConfig:
 
 
 @dataclass
+class DatabaseConfig:
+    """PostgreSQL + pgvector settings (credentials come from .env)."""
+
+    url: str = os.getenv("DATABASE_URL", "").strip()
+    pool_size: int = int(os.getenv("DB_POOL_SIZE", "5"))
+    max_overflow: int = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+    echo: bool = os.getenv("DB_ECHO", "false").lower() in ("1", "true", "yes")
+
+
+@dataclass
+class EmbeddingConfig:
+    """Vector embedding settings (dimension is used by pgvector migrations)."""
+
+    dimension: int = int(os.getenv("EMBEDDING_DIMENSION", "1536"))
+
+
+@dataclass
 class Config:
     """Top-level settings object."""
 
@@ -81,6 +98,8 @@ class Config:
     bot: BotConfig = field(default_factory=BotConfig)
     groq: GroqConfig = field(default_factory=GroqConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
+    database: DatabaseConfig = field(default_factory=DatabaseConfig)
+    embedding: EmbeddingConfig = field(default_factory=EmbeddingConfig)
 
 
 config = Config()
