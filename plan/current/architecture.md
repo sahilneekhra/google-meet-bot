@@ -30,8 +30,8 @@ google-meet-bot/
 | Module | Status | Responsibility | Public Contract | Depends On |
 |---|---|---|---|---|
 | **`meeting/`** | Active | Selenium Google Meet automation (`bot.py`), WASAPI loopback recording (`audio_recorder.py`), Groq Whisper transcription & summarization (`transcriber.py`), plus planned `metadata.py` sidecar (`metadata.json`). | Produces session artifacts (`audio.wav`, `transcript.json`, `transcript.txt`, `summary.md`, planned `metadata.json`). | `shared/` only |
-| **`organization/`** | Skeleton | Departments, designations, employees, Meet display-name/email aliases, and PostgreSQL `WITH RECURSIVE` hierarchy traversal. | `OrganizationService`: `get_employee()`, `get_subordinates()`, `get_manager_chain()`, `resolve_alias()`. | `shared/` only |
-| **`authorization/`** | Skeleton | Auth principal handling, participant-to-employee mapping, hierarchy & confidentiality access policies, and the reusable SQL `accessible_meetings` CTE builder. | `AuthorizationService` / `AccessPolicy`: `can_access_meeting()`, `get_accessible_meeting_sql()`. | `shared/`, `organization/` |
+| **`organization/`** | Skeleton | Departments, designations, employees (with `employment_status`), verified email/alias mapping, and historical reporting lines (`employee_supervisor_history`) queried via PostgreSQL `WITH RECURSIVE` CTEs (current and point-in-time). | `OrganizationService`: `get_employee()`, `get_subordinates()`, `get_manager_chain(as_of=...)`, `resolve_alias()`. | `shared/` only |
+| **`authorization/`** | Skeleton | Auth principal handling, participant-to-employee resolution (preferring verified official email / Meet API user ID over display names), point-in-time hierarchy & confidentiality access policies, and the reusable SQL `accessible_meetings` CTE builder. *(Policy enforcement deferred beyond Phase 1.)* | `AuthorizationService` / `AccessPolicy`: `can_access_meeting()`, `get_accessible_meeting_sql()`. | `shared/`, `organization/` |
 | **`retrieval/`** | Skeleton | Segment-aware timestamp-preserving chunking, pluggable embedding provider, idempotent ingestion, and authorized `pgvector` similarity search (summaries & transcript chunks kept separate). | `RetrievalService`: `ingest_meeting()`, `search_summaries()`, `search_transcript_chunks()` (always requires auth context). | `shared/`, `authorization/` |
 | **`intelligence/`** | Skeleton | Grounded RAG orchestration, evidence gating, conversational Q&A, cross-meeting analysis, consolidated MOM, prompts, and citation validation. | `IntelligenceService`: `discover_meetings()`, `ask()`, `consolidate_mom()`. | `shared/`, `retrieval/` |
 | **`api/`** *(supporting)* | Skeleton | Thin FastAPI layer (auth extraction, request validation, HTTP responses). No business logic. | REST endpoints (`/health`, `/meetings`, `/search`, `/qa`, `/mom`, `/ingest`). | Services above |
@@ -86,11 +86,19 @@ flowchart TD
 
 For an authenticated `employee_id`:
 1. **Organizer** of the meeting → allowed.
-2. **Direct mapped participant** (`meeting_participants.employee_id = user_id`) → allowed (works for both standard and confidential meetings). Unmapped Google Meet display names (`employee_id IS NULL`) **fail closed**.
+2. **Direct mapped participant** (`meeting_participants.employee_id = user_id`) → allowed (works for both standard and confidential meetings). Display names are **never** assumed unique; unmapped participants (`employee_id IS NULL`) **fail closed**.
 3. **Explicit non-expired, non-revoked grant** (`meeting_access_grants`) → allowed (works for confidential meetings).
-4. **Manager hierarchy** (any direct or indirect subordinate via `WITH RECURSIVE` is a mapped participant) → allowed **only when `is_confidential = FALSE`**.
+4. **Point-in-time manager hierarchy** (any ancestor of a mapped participant **as of the meeting's date** via `employee_supervisor_history` + `WITH RECURSIVE`) → allowed **only when `is_confidential = FALSE`**. Former managers retain access to meetings held while the employee reported to them, even after transfers or departures.
 
-Authorization is enforced **inside PostgreSQL SQL before vector results reach Python or the LLM**.
+Authorization is enforced **inside PostgreSQL SQL before vector results reach Python or the LLM**. Full authentication, identity verification, and confidentiality enforcement are deferred beyond Phase 1.
+
+### Participant Identity Investigation (Planning Only — Not Implemented Yet)
+
+To avoid display-name collisions when mapping Google Meet participants to `employees`:
+- **Google Meet REST API v2** (`conferenceRecords.participants`) returns `signedinUser.user` (`users/{id}`) and `displayName` — it does **not** return email addresses directly.
+- That `users/{id}` identifier is interoperable with the **Google Workspace Admin SDK Directory API** (`users.get(userKey=<id>)` → `primaryEmail`, requires `admin.directory.user.readonly` + typically Domain-Wide Delegation) and the **Google People API** (`people.get(resourceName="people/<id>", personFields="emailAddresses,names")`, subject to directory/contact scopes).
+- **Limitations:** `anonymousUser` (guests) and `phoneUser` (dial-in) have no `users/{id}`; external accounts outside the Workspace directory won't resolve via Admin SDK; reading `conferenceRecords` requires `meetings.space.readonly` and appropriate Workspace/organizer permissions.
+- **Design rule:** Keep `external_user_id`, `resolved_email`, and `employee_id` nullable on `meeting_participants`. Retain every participant record even when identity cannot be verified — never auto-assign an `employee_id` solely from a display name.
 
 ## 5. Key Engineering Principles
 
@@ -108,7 +116,8 @@ Authorization is enforced **inside PostgreSQL SQL before vector results reach Py
 |---|---|---|
 | Architecture style | Modular monolith (5 modules + 2 supporting folders) | Simple to develop, test, and run; clear team boundaries without microservice overhead. |
 | Primary DB & Vector Store | PostgreSQL + `pgvector` | Single database, atomic transactions across metadata + embeddings, SQL-level auth pre-filtering directly inside vector queries. Avoids running a separate Qdrant or Oracle instance unless a measured requirement arises. |
-| Hierarchy traversal | PostgreSQL `WITH RECURSIVE` CTEs (cycle-safe) | Native to PostgreSQL; replaces Oracle's `START WITH ... CONNECT BY PRIOR`. |
+| Hierarchy traversal | PostgreSQL `WITH RECURSIVE` CTEs over `employee_supervisor_history` (cycle-safe, effective-dated) | Native to PostgreSQL; replaces Oracle's `START WITH ... CONNECT BY PRIOR` and preserves historical reporting lines (never overwriting past managers). |
+| Participant identity | Verified official email / Meet API `users/{id}` → `employee_id` (nullable, fail-closed) | Display names are not unique; duplicate names in the same meeting are supported and unverified participants remain unmapped. |
 | Schema migrations | Alembic (`uv run alembic upgrade head`) | Versioned, repeatable schema changes with rollback and multi-team conflict visibility. |
 | Python environment | `uv` (`pyproject.toml` + `uv.lock`) | Reproducible fresh-laptop setup (`uv sync`). |
 | Auto-ingestion after bot runs | Opt-in (`AUTO_INGEST_AFTER_MEETING=false` default) | Existing `join` / `transcribe` workflows keep working even when PostgreSQL is not running. |

@@ -14,23 +14,25 @@ For the target module layout and database design referenced below, see [current/
 
 Each phase should be delivered on its own branch/PR with unit tests passing offline in CI (`windows-latest`, `uv sync --locked`).
 
-- [ ] **Phase 1 — Foundation (`shared/`, `meeting/metadata.py`, DB Infrastructure)**
-  - Add core dependencies via `uv add`: `sqlalchemy`, `psycopg[binary]`, `pgvector`, `alembic`, `fastapi`, `uvicorn[standard]`, `pydantic` (and dev dep `httpx`). Verify Python 3.14 Windows wheel compatibility before locking.
-  - Extend `shared/config.py` and `.env.example` with DB, embedding, LLM, auth, and RAG settings.
-  - Add `shared/db.py`, `shared/llm.py`, `shared/models.py`, and `shared/storage.py` (supporting both new `metadata.json` and legacy `output/` folders).
-  - Add additive `meeting/metadata.py` so completed meetings write `metadata.json` (`meeting_id`, `meeting_url`, `meeting_code`, `started_at`, `ended_at`, `participants`, `is_confidential`, model names) without altering existing TXT/JSON/MD outputs.
-  - Add `docker-compose.yml` (`pgvector/pgvector:pg17`) and initial Alembic migrations in `migrations/`.
+- [ ] **Phase 1 — Foundation (DB Infrastructure & Reproducible Setup)**
+  - *(Done on branch `feat/phase-1-foundation`)* Add DB dependencies via `uv add`: `sqlalchemy`, `psycopg[binary]`, `pgvector`, `alembic` (verified on Python 3.14 Windows wheels).
+  - *(Done)* Extend `shared/config.py` and `.env.example` with `DATABASE_URL`, pool settings, and `EMBEDDING_DIMENSION`.
+  - *(Done)* Add `shared/db.py`, `docker-compose.yml` (`pgvector/pgvector:pg17`), `alembic.ini`, initial migrations (`0001`–`0004`, including `employee_supervisor_history`, `participant_role`, and duplicate-safe `meeting_participants`), and offline tests in `tests/test_db.py`.
+  - Verify `uv sync --locked` on a clean environment and test `docker compose up -d` + `uv run alembic upgrade head` on a machine with Docker.
+  - Add `meeting/metadata.py` (additive `metadata.json` sidecar) and remaining `shared/` helpers (`shared/storage.py`, `shared/models.py`, `shared/llm.py`) when ready.
+  - *Explicitly deferred from Phase 1:* Authentication, advanced identity verification (Meet REST API / People API / Admin SDK), and confidentiality policy enforcement.
 
 - [ ] **Phase 2 — `organization/` Module** *(can start after Phase 1)*
-  - Employee, department, designation, and alias models & repository.
-  - PostgreSQL `WITH RECURSIVE` hierarchy queries (direct/indirect subordinates, manager chain, cycle-safe guard).
-  - Unit tests covering single-level, multi-level, root/leaf, and cycle-safe trees.
+  - Employee (with `employment_status`), department, designation, alias, and `employee_supervisor_history` models & repository.
+  - Manager transfer helper that closes the active row (`valid_to = effective_at`) and inserts the new row in one transaction (never overwriting history).
+  - PostgreSQL `WITH RECURSIVE` hierarchy queries (current and point-in-time `as_of` subordinates/manager chain, cycle-safe guard).
+  - Unit tests covering single-level, multi-level, manager transfers over time, root/leaf, and cycle-safe trees.
 
 - [ ] **Phase 3 — `authorization/` Module** *(depends on `organization/`)*
   - Auth principal abstraction (`AuthProvider` interface — JWT/OIDC-ready + gated dev mode).
-  - Meet display-name / alias → `employee_id` resolution (fail-closed for unmapped names).
-  - `MeetingAccessPolicy` + shared SQL `accessible_meetings` CTE builder (participation, hierarchy on non-confidential meetings, explicit grants).
-  - Unit tests covering participant allowed, non-participant denied, manager allowed (non-confidential), manager denied (confidential unless granted), expired/revoked grants, and unmapped guests.
+  - Verified participant identity resolution (Meet REST API `users/{id}` → Admin SDK / People API official email → `employee_id`, falling back to `employee_id = NULL` rather than matching display names).
+  - `MeetingAccessPolicy` + shared SQL point-in-time `accessible_meetings` CTE builder (participation, upward hierarchy **as of meeting date** on non-confidential meetings, explicit grants).
+  - Unit tests covering participant allowed, non-participant denied, former manager retains access to pre-transfer meetings, new manager denied pre-transfer meetings (unless granted), manager denied confidential meetings unless granted, expired/revoked grants, duplicate display names, and unmapped guests.
 
 - [ ] **Phase 4 — `retrieval/` Module** *(depends on `authorization/`)*
   - Segment-aware, timestamp-preserving transcript chunker (deterministic IDs, configurable overlap, optional Whisper repetition cleanup without modifying raw segments).
@@ -62,11 +64,13 @@ Resolve these before starting the relevant phase:
    - `sentence-transformers` (heavier `torch` install — verify Python 3.14 Windows wheels first).
 2. **Authentication mechanism** *(before Phase 3)*:
    - Expected auth scheme for FastAPI (JWT/OIDC bearer token, API gateway header, etc.) and whether a dev-only `AUTH_MODE=dev` resolver is acceptable locally.
-3. **Former-subordinate historical access** *(before Phase 2/3)*:
-   - Should managers retain access to historical meetings attended by employees who are now `is_active = FALSE`? (Current SQL draft allows it; easy to toggle.)
-4. **Confidential meeting overrides** *(before Phase 3)*:
+3. **Transfer access semantics** *(before Phase 3)*:
+   - Point-in-time hierarchy resolution at `meeting.started_at` lets **former managers** retain access to meetings held during their tenure (and after employee departures). Confirm whether **new managers** should stay denied for pre-transfer meetings unless explicitly granted.
+4. **Google Meet identity API access** *(before Phase 3)*:
+   - Confirm whether meetings run on **Google Workspace** (enabling Meet REST API v2 `users/{id}` → Admin SDK Directory API / People API email resolution) or personal Gmail accounts (where automated email lookup isn't available and manual/alias mapping is needed).
+5. **Confidential meeting overrides** *(before Phase 3)*:
    - Confirm default fail-closed rule: only explicit participants, organizer, and explicit `meeting_access_grants` can access `is_confidential = TRUE` (no hierarchy bypass, unless an admin/compliance role is added later).
-5. **Packaging cleanup** *(optional)*:
+6. **Packaging cleanup** *(optional)*:
    - `pyproject.toml` still uses `uv_build` pointing to the stub `src/google_meet_bot/__init__.py`. Decide later whether to set `[tool.uv] package = false` or package the modules under `src/`.
 
 ## Known Technical Notes & Risks
