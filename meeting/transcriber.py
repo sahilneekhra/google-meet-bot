@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any, Optional
 import wave
 
-from audio_recorder import split_wav_if_needed
-from config.settings import config
+from meeting.audio_recorder import split_wav_if_needed
+from shared.config import config
 
 try:
     from groq import Groq

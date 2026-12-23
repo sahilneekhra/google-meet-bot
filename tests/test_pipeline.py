@@ -5,17 +5,17 @@ import tempfile
 import unittest
 import wave
 
-from audio_recorder import split_wav_if_needed
-from config.settings import config
-import main as cli_main
-from meeting_bot import MeetingBot
-from transcriber import (
+from meeting.audio_recorder import split_wav_if_needed
+from meeting.bot import MeetingBot
+from meeting.transcriber import (
     TranscriptionError,
     format_timestamp,
     save_meeting_outputs,
     summarize_transcript,
     transcribe_audio,
 )
+from shared.config import config
+import main as cli_main
 
 
 def _write_test_wav(path: Path, duration_sec: float = 1.0, rate: int = 8000, channels: int = 1) -> None:

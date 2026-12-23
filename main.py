@@ -17,15 +17,15 @@ import sys
 import time
 from typing import Optional
 
-from audio_recorder import AudioRecorder, AudioRecorderError
-from config.settings import config
-from meeting_bot import MeetingBot, MeetingBotError
-from transcriber import (
+from meeting.audio_recorder import AudioRecorder, AudioRecorderError
+from meeting.bot import MeetingBot, MeetingBotError
+from meeting.transcriber import (
     TranscriptionError,
     save_meeting_outputs,
     summarize_transcript,
     transcribe_audio,
 )
+from shared.config import config
 
 log = logging.getLogger("meeting_bot.cli")
 

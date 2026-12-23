@@ -104,7 +104,7 @@ except ImportError:
     )
     log = _logging.getLogger("meeting_bot")
 
-from config.settings import config
+from shared.config import config
 
 
 # ── Known browser binary paths on Windows ─────────────────────────────────────

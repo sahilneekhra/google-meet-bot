@@ -1,14 +1,21 @@
 # Google Meet Bot
 
-End-to-end Google Meet bot (`meeting_bot.py`) with Windows WASAPI loopback audio recording (`audio_recorder.py`), Groq Whisper transcription & LLM summarization (`transcriber.py`), and a unified CLI (`main.py`).
+End-to-end Google Meet bot (`meeting/bot.py`) with Windows WASAPI loopback audio recording (`meeting/audio_recorder.py`), Groq Whisper transcription & LLM summarization (`meeting/transcriber.py`), and a unified CLI (`main.py`).
 
 ## Project Structure
 
 - `main.py` — CLI entrypoint (`setup-login`, `join`, `transcribe`).
-- `meeting_bot.py` — `MeetingBot` Selenium automation for Edge/Chrome (login, lobby, waiting room, participant tracking).
-- `audio_recorder.py` — Windows WASAPI loopback audio capture (`AudioRecorder`) and WAV chunking (`split_wav_if_needed`).
-- `transcriber.py` — Groq Whisper transcription (`transcribe_audio`) and Markdown meeting summary (`summarize_transcript`).
-- `config/settings.py` — Shareable defaults (`Config`, `BotConfig`, `GroqConfig`, `OutputConfig`); loads secrets from `.env`.
+- `meeting/` — Google Meet bot, audio recording, transcription, and summarization:
+  - `meeting/bot.py` — `MeetingBot` Selenium automation for Edge/Chrome (login, lobby, waiting room, participant tracking).
+  - `meeting/audio_recorder.py` — Windows WASAPI loopback audio capture (`AudioRecorder`) and WAV chunking (`split_wav_if_needed`).
+  - `meeting/transcriber.py` — Groq Whisper transcription (`transcribe_audio`) and Markdown meeting summary (`summarize_transcript`).
+- `organization/` — Employee information, reporting relationships, and hierarchy *(upcoming module)*.
+- `authorization/` — Access control, hierarchy-based permissions, and confidential meeting rules *(upcoming module)*.
+- `retrieval/` — Embeddings, vector storage, and authorized summary/transcript retrieval *(upcoming module)*.
+- `intelligence/` — RAG orchestration, conversational Q&A, cross-meeting analysis, and MOM *(upcoming module)*.
+- `api/` — FastAPI routes and request handling *(supporting layer, upcoming)*.
+- `shared/` — Cross-cutting infrastructure and utilities *(supporting layer)*:
+  - `shared/config.py` — Shareable defaults (`Config`, `BotConfig`, `GroqConfig`, `OutputConfig`); loads secrets from `.env`.
 - `.env.example` — Template for private environment variables (safe to commit).
 - `.env` — Your local secrets (ignored by Git via `.gitignore`; do not commit).
 
@@ -98,13 +105,13 @@ uv run python -m unittest discover -s tests -v
 ### 2. Smoke test (imports, `.env`, and audio loopback device)
 
 ```powershell
-uv run python -c "import meeting_bot, audio_recorder, transcriber; bot = meeting_bot.MeetingBot(); print('SELENIUM=', meeting_bot.SELENIUM_CORE_AVAILABLE, 'PYAUDIO=', audio_recorder.PYAUDIO_AVAILABLE, 'GROQ_SET=', bool(bot.groq_api_key))"
+uv run python -c "from meeting import bot, audio_recorder, transcriber; m = bot.MeetingBot(); print('SELENIUM=', bot.SELENIUM_CORE_AVAILABLE, 'PYAUDIO=', audio_recorder.PYAUDIO_AVAILABLE, 'GROQ_SET=', bool(m.groq_api_key))"
 ```
 
 ### 3. Browser launch test (no meeting needed)
 
 ```powershell
-uv run python -c "from meeting_bot import MeetingBot; bot = MeetingBot(); bot._launch_browser(); print('browser=', bot._browser_used); bot.leave()"
+uv run python -c "from meeting.bot import MeetingBot; bot = MeetingBot(); bot._launch_browser(); print('browser=', bot._browser_used); bot.leave()"
 ```
 
 ### 4. Live end-to-end Google Meet test
